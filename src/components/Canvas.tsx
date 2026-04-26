@@ -47,8 +47,9 @@ function buildAimPreview(
 
   const normalizedAngle = ((angle % 360) + 360) % 360;
   const radians = (normalizedAngle * Math.PI) / 180;
-  const endX = player.positionX + Math.cos(radians) * Math.max(70, power * 1.45);
-  const endY = player.positionY - 18 - Math.sin(radians) * Math.max(50, power * 0.92);
+  const previewDistance = power * 1.45;
+  const endX = player.positionX + Math.cos(radians) * previewDistance;
+  const endY = player.positionY - 18 - Math.sin(radians) * previewDistance;
 
   return {
     endX,
