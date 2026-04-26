@@ -246,6 +246,19 @@ function interpolateTrajectoryPoint(points: TerrainPoint[], progress: number) {
   };
 }
 
+function getShotKey(match: MatchState) {
+  const shot = match.lastTurn;
+  if (!shot) {
+    return null;
+  }
+
+  return `${shot.playerId}:${shot.spell}:${shot.impactX}:${shot.impactY}:${shot.trajectory.length}`;
+}
+
+function getShieldMap(match: MatchState) {
+  return Object.fromEntries(match.players.map((player) => [player.id, player.shield]));
+}
+
 export default function Canvas({
   angle,
   isSubmitting,
@@ -264,6 +277,10 @@ export default function Canvas({
   const animationFrameRef = useRef<number | null>(null);
   const lastAnimatedShotRef = useRef<string | null>(null);
   const playerAnimationFrameRef = useRef<number | null>(null);
+  const pendingTerrainRef = useRef<TerrainState | null>(null);
+  const pendingShieldsRef = useRef<Record<string, MatchState["players"][number]["shield"]> | null>(
+    null,
+  );
   const [projectilePoint, setProjectilePoint] = useState<TerrainPoint | null>(null);
   const [isAnimatingShot, setIsAnimatingShot] = useState(false);
   const [renderedTerrain, setRenderedTerrain] = useState<TerrainState>(match.terrain);
@@ -293,41 +310,27 @@ export default function Canvas({
   );
   const aimTargetX = clamp(targetX, 0, match.terrain.width);
   const lastTurnSpell = match.lastTurn ? getSpellPresentation(match.lastTurn.spell) : null;
+  const shotKey = getShotKey(match);
 
   useEffect(() => {
-    if (!isAnimatingShot && !match.lastTurn) {
-      setRenderedTerrain(match.terrain);
+    const shotSpell = match.lastTurn ? getSpellPresentation(match.lastTurn.spell) : null;
+    const shouldAnimateTravel =
+      !!match.lastTurn &&
+      shotKey !== lastAnimatedShotRef.current &&
+      !!shotSpell &&
+      (shotSpell.isProjectile || (shotSpell.isTerrainAffected && match.lastTurn.trajectory.length > 1));
+
+    if (shouldAnimateTravel) {
+      pendingTerrainRef.current = match.terrain;
+      pendingShieldsRef.current = getShieldMap(match);
+      return;
     }
-  }, [isAnimatingShot, match.lastTurn, match.terrain]);
 
-  useEffect(() => {
-    const targetShields = Object.fromEntries(
-      match.players.map((player) => [player.id, player.shield]),
-    );
-
-    setRenderedShields((currentRenderedShields) => {
-      if (Object.keys(currentRenderedShields).length === 0) {
-        return targetShields;
-      }
-
-      if (!isAnimatingShot) {
-        return targetShields;
-      }
-
-      return Object.fromEntries(
-        match.players.map((player) => {
-          const currentShield = currentRenderedShields[player.id] ?? player.shield;
-          const nextShield = targetShields[player.id];
-
-          if (currentShield.isActive && !nextShield.isActive) {
-            return [player.id, currentShield];
-          }
-
-          return [player.id, nextShield];
-        }),
-      );
-    });
-  }, [isAnimatingShot, match.players]);
+    if (!isAnimatingShot) {
+      setRenderedTerrain(match.terrain);
+      setRenderedShields(getShieldMap(match));
+    }
+  }, [isAnimatingShot, match, shotKey]);
 
   useEffect(() => {
     const targetPositions = Object.fromEntries(
@@ -402,10 +405,10 @@ export default function Canvas({
     const shotToAnimate = match.lastTurn;
     if (!shotToAnimate) {
       lastAnimatedShotRef.current = null;
+      pendingTerrainRef.current = null;
+      pendingShieldsRef.current = null;
       return;
     }
-
-    const shotKey = `${shotToAnimate.playerId}:${shotToAnimate.spell}:${shotToAnimate.impactX}:${shotToAnimate.impactY}:${shotToAnimate.trajectory.length}`;
 
     if (lastAnimatedShotRef.current === shotKey) {
       return;
@@ -418,9 +421,7 @@ export default function Canvas({
       setIsAnimatingShot(false);
       setProjectilePoint(null);
       setRenderedTerrain(match.terrain);
-      setRenderedShields(
-        Object.fromEntries(match.players.map((player) => [player.id, player.shield])),
-      );
+      setRenderedShields(getShieldMap(match));
       return;
     }
     const trajectory = shotToAnimate.trajectory;
@@ -431,9 +432,12 @@ export default function Canvas({
       setIsAnimatingShot(false);
       setProjectilePoint(null);
       setRenderedTerrain(match.terrain);
+      setRenderedShields(getShieldMap(match));
       return;
     }
 
+    pendingTerrainRef.current ??= match.terrain;
+    pendingShieldsRef.current ??= getShieldMap(match);
     setIsAnimatingShot(true);
 
     const trajectoryDistance = getTrajectoryDistance(trajectory);
@@ -456,10 +460,10 @@ export default function Canvas({
 
       setIsAnimatingShot(false);
       setProjectilePoint(null);
-      setRenderedTerrain(match.terrain);
-      setRenderedShields(
-        Object.fromEntries(match.players.map((player) => [player.id, player.shield])),
-      );
+      setRenderedTerrain(pendingTerrainRef.current ?? match.terrain);
+      setRenderedShields(pendingShieldsRef.current ?? getShieldMap(match));
+      pendingTerrainRef.current = null;
+      pendingShieldsRef.current = null;
       animationFrameRef.current = null;
     };
 
@@ -471,7 +475,7 @@ export default function Canvas({
         animationFrameRef.current = null;
       }
     };
-  }, [match.lastTurn, match.terrain, match.turnNumber]);
+  }, [match, shotKey]);
 
   const handlePointerMove = (event: PointerEvent<SVGSVGElement>) => {
     if (!isMyTurn || !playerId) {
