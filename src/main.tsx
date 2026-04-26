@@ -5,7 +5,11 @@ import App from "./App.tsx";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import ErrorPage from "./components/ErrorPage.tsx";
 import Home from "./pages/Home.tsx";
-import Canvas from "./components/Canvas.tsx";
+import Lobby from "./pages/Lobby.tsx";
+import LobbyRoom from "./pages/LobbyRoom.tsx";
+import Match from "./pages/Match.tsx";
+import ProtectedRoute from "./components/ProtectedRoute.tsx";
+import { AuthProvider } from "./auth/AuthProvider.tsx";
 
 const router = createBrowserRouter([
   {
@@ -14,13 +18,22 @@ const router = createBrowserRouter([
     errorElement: <ErrorPage />,
     children: [
       { index: true, element: <Home /> },
-      { path: "play", element: <Canvas /> },
+      {
+        element: <ProtectedRoute />,
+        children: [
+          { path: "lobby", element: <Lobby /> },
+          { path: "lobby/:matchId", element: <LobbyRoom /> },
+          { path: "match/:matchId", element: <Match /> },
+        ],
+      },
     ],
   },
 ]);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <AuthProvider>
+      <RouterProvider router={router} />
+    </AuthProvider>
   </StrictMode>,
 );
