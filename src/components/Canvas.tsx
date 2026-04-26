@@ -395,10 +395,6 @@ export default function Canvas({
 
         <div className="canvas-overlay">
           <div className="canvas-chip">
-            <span>Wind</span>
-            <strong>{match.wind.toFixed(2)}</strong>
-          </div>
-          <div className="canvas-chip">
             <span>Gravity</span>
             <strong>{match.gravity.toFixed(1)}</strong>
           </div>

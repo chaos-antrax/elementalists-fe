@@ -48,7 +48,6 @@ export interface MatchState {
   isResolvingTurn: boolean;
   status: "waiting" | "active" | "finished";
   terrain: TerrainState;
-  wind: number;
   gravity: number;
   currentTurnPlayerId: string | null;
   turnNumber: number;

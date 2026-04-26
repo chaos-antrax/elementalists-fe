@@ -1,4 +1,5 @@
 import type { MatchPlayer, MatchState, TerrainPoint, TerrainState } from "../api/client";
+import { SPELL_PRESENTATION } from "../spells/catalog";
 
 export const PLAYER_RENDER_HEIGHT = 18;
 const PROJECTILE_DT = 0.09;
@@ -6,6 +7,7 @@ const PLAYER_HIT_RADIUS = 16;
 const MOVE_STEP = 4;
 const PLAYER_PADDING = 26;
 const PLAYER_MIN_SPACING = 34;
+const FIREBALL = SPELL_PRESENTATION.fireball;
 
 export function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
@@ -108,8 +110,9 @@ export function simulateFireball(match: MatchState, shooterId: string, angle: nu
   for (let step = 0; step < 240; step += 1) {
     x += vx * PROJECTILE_DT;
     y += vy * PROJECTILE_DT;
-    vx += match.wind * 10 * PROJECTILE_DT;
-    vy += match.gravity * 12 * PROJECTILE_DT;
+    if (FIREBALL.usesGravity) {
+      vy += match.gravity * FIREBALL.gravityWeight * PROJECTILE_DT;
+    }
 
     const boundedX = clamp(x, 0, match.terrain.width);
     const boundedY = clamp(y, 0, match.terrain.height + 40);
@@ -151,4 +154,3 @@ export function simulateFireball(match: MatchState, shooterId: string, angle: nu
     trajectory,
   };
 }
-

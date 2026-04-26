@@ -17,6 +17,7 @@ import {
   type SocketErrorPayload,
   type TurnResultPayload,
 } from "../socket/client";
+import { getSpellPresentation } from "../spells/catalog";
 
 const MOVE_REPEAT_MS = 32;
 const MOVE_COMMIT_DELAY_MS = 300;
@@ -50,7 +51,6 @@ export default function Match() {
           isResolvingTurn: initialLaunch.isResolvingTurn,
           status: initialLaunch.status,
           terrain: initialLaunch.terrain,
-          wind: initialLaunch.wind,
           gravity: initialLaunch.gravity,
           currentTurnPlayerId: initialLaunch.currentTurnPlayerId,
           turnNumber: initialLaunch.turnNumber,
@@ -185,7 +185,6 @@ export default function Match() {
           movementRemaining: nextMatch.movementRemaining,
           isResolvingTurn: nextMatch.isResolvingTurn,
           terrain: nextMatch.terrain,
-          wind: nextMatch.wind,
           gravity: nextMatch.gravity,
           currentTurnPlayerId: nextMatch.currentTurnPlayerId,
           turnNumber: nextMatch.turnNumber,
@@ -194,6 +193,7 @@ export default function Match() {
     });
 
     socket.on("turn:result", (payload: TurnResultPayload) => {
+      const spellName = getSpellPresentation(payload.spell)?.name ?? payload.spell;
       const impactSummary =
         payload.affectedPlayers.length > 0
           ? payload.affectedPlayers
@@ -201,7 +201,7 @@ export default function Match() {
               .join(", ")
           : "no damage dealt";
 
-      setTurnMessage(`Fireball resolved at x ${Math.round(payload.impactX)} with ${impactSummary}.`);
+      setTurnMessage(`${spellName} resolved at x ${Math.round(payload.impactX)} with ${impactSummary}.`);
       setIsSubmitting(false);
       setSpellAnnouncement(null);
     });
@@ -546,6 +546,8 @@ export default function Match() {
   const winnerPlayer = winnerId
     ? displayMatch.players.find((player) => player.id === winnerId)
     : null;
+  const selectedSpell = getSpellPresentation("fireball");
+  const selectedSpellName = selectedSpell?.name ?? "Fireball";
 
   return (
     <div className="screen page-shell">
@@ -584,14 +586,16 @@ export default function Match() {
           {spellAnnouncement ? (
             <div className="spell-banner" role="status" aria-live="polite">
               <span className="spell-banner-label">{spellAnnouncement.username}</span>
-              <strong>{spellAnnouncement.spell}</strong>
+              <strong>
+                {getSpellPresentation(spellAnnouncement.spell)?.name ?? spellAnnouncement.spell}
+              </strong>
             </div>
           ) : null}
 
           {displayMatch.lastTurn ? (
             <div className="notice notice-muted">
               <p>
-                Last cast: {displayMatch.lastTurn.spell} impacted at x{" "}
+                Last cast: {getSpellPresentation(displayMatch.lastTurn.spell)?.name ?? displayMatch.lastTurn.spell} impacted at x{" "}
                 {Math.round(displayMatch.lastTurn.impactX)} and y{" "}
                 {Math.round(displayMatch.lastTurn.impactY)}, dealing {displayMatch.lastTurn.damage} total
                 damage.
@@ -680,7 +684,7 @@ export default function Match() {
               }
               type="button"
             >
-              {isSubmitting ? "Casting..." : isMyTurn ? "Cast fireball" : "Waiting"}
+              {isSubmitting ? "Casting..." : isMyTurn ? `Cast ${selectedSpellName}` : "Waiting"}
             </button>
           </div>
 

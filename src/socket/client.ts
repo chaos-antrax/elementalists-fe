@@ -11,7 +11,6 @@ import {
 export interface MatchStartPayload {
   players: MatchPlayer[];
   terrain: TerrainState;
-  wind: number;
   gravity: number;
   firstPlayerId: string;
 }

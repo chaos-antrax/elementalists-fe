@@ -229,10 +229,6 @@ export default function LobbyRoom() {
                 </strong>
               </div>
               <div className="stat-block">
-                <span className="stat-label">Wind</span>
-                <strong>{match.wind.toFixed(2)}</strong>
-              </div>
-              <div className="stat-block">
                 <span className="stat-label">Gravity</span>
                 <strong>{match.gravity.toFixed(1)}</strong>
               </div>

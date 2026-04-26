@@ -3,7 +3,6 @@ import type { MatchState, MatchPlayer, TerrainState } from "../api/client";
 export interface MatchStartEvent {
   players: MatchPlayer[];
   terrain: TerrainState;
-  wind: number;
   gravity: number;
   firstPlayerId: string;
 }
@@ -19,7 +18,6 @@ export interface MatchLaunchState {
   isResolvingTurn: boolean;
   players: MatchPlayer[];
   terrain: TerrainState;
-  wind: number;
   gravity: number;
   firstPlayerId: string;
   currentTurnPlayerId: string | null;
@@ -43,7 +41,6 @@ export function createMatchLaunchState(
     isResolvingTurn: match.isResolvingTurn,
     players: startEvent.players,
     terrain: startEvent.terrain,
-    wind: startEvent.wind,
     gravity: startEvent.gravity,
     firstPlayerId: startEvent.firstPlayerId,
     currentTurnPlayerId: match.currentTurnPlayerId ?? startEvent.firstPlayerId,
