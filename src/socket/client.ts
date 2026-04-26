@@ -28,6 +28,7 @@ export interface SpellAnnouncementPayload {
 export interface TurnResultPayload {
   playerId: string;
   spell: string;
+  variation: number;
   angle: number;
   power: number;
   targetX: number;

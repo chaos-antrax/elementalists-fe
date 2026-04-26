@@ -23,6 +23,8 @@ export interface MatchPlayer {
     positionY: number;
     width: number;
     height: number;
+    rotationDeg: number;
+    variation: number;
   };
 }
 
@@ -62,6 +64,7 @@ export interface MatchState {
   lastTurn: {
     playerId: string;
     spell: string;
+    variation: number;
     angle: number;
     power: number;
     targetX: number;

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import type { MatchState, TerrainPoint, TerrainState } from "../api/client";
 import { getSpellPresentation, type SpellId } from "../spells/catalog";
 
 const PLAYER_RENDER_HEIGHT = 18;
 const SHIELD_PLACE_RADIUS = 84;
+const SHIELD_VARIATION_ROTATIONS = [0, 45, 90, 135] as const;
 
 interface CanvasProps {
   angle: number;
@@ -22,9 +23,11 @@ interface CanvasProps {
     targetX: number;
     targetY: number;
   }) => void;
+  onVariationChange: (nextVariation: number) => void;
   playerId: string | null;
   power: number;
   selectedSpellId: SpellId;
+  selectedVariation: number;
   targetX: number;
   targetY: number;
 }
@@ -80,12 +83,51 @@ function clampShieldPlacement(
   };
 }
 
+function getShieldRotation(variation: number) {
+  return SHIELD_VARIATION_ROTATIONS[variation] ?? SHIELD_VARIATION_ROTATIONS[0];
+}
+
+function getTrajectoryDistance(points: TerrainPoint[]) {
+  if (points.length < 2) {
+    return 0;
+  }
+
+  let distance = 0;
+  for (let index = 1; index < points.length; index += 1) {
+    const previous = points[index - 1];
+    const next = points[index];
+    distance += Math.hypot(next.x - previous.x, next.y - previous.y);
+  }
+
+  return distance;
+}
+
+function buildEarthenPreviewPath(
+  centerX: number,
+  surfaceY: number,
+  variation: number,
+) {
+  switch (variation) {
+    case 0:
+      return `M ${centerX - 10} ${surfaceY} L ${centerX - 10} ${surfaceY - 56} L ${centerX + 10} ${surfaceY - 56} L ${centerX + 10} ${surfaceY} Z`;
+    case 1:
+      return `M ${centerX - 34} ${surfaceY} Q ${centerX - 18} ${surfaceY - 34} ${centerX} ${surfaceY - 42} Q ${centerX + 18} ${surfaceY - 34} ${centerX + 34} ${surfaceY} Z`;
+    case 2:
+      return `M ${centerX - 42} ${surfaceY} L ${centerX + 26} ${surfaceY} L ${centerX + 26} ${surfaceY - 12} L ${centerX - 10} ${surfaceY - 54} L ${centerX - 42} ${surfaceY - 54} Z`;
+    case 3:
+      return `M ${centerX - 26} ${surfaceY} L ${centerX + 42} ${surfaceY} L ${centerX + 42} ${surfaceY - 54} L ${centerX + 10} ${surfaceY - 54} L ${centerX - 26} ${surfaceY - 12} Z`;
+    default:
+      return null;
+  }
+}
+
 function buildAimPreview(
   match: MatchState,
   playerId: string | null,
   spellId: SpellId,
   angle: number,
   power: number,
+  variation: number,
   targetX: number,
   targetY: number,
 ) {
@@ -103,21 +145,42 @@ function buildAimPreview(
   const startY = player.positionY - PLAYER_RENDER_HEIGHT;
 
   if (spell.targetingMode === "point-select") {
+    if (spell.id === "lightning") {
+      const surfaceY = getTerrainSurfaceY(match.terrain, targetX);
+      const impactY = Math.min(targetY, surfaceY);
+      return {
+        endX: targetX,
+        endY: impactY,
+        path: `M ${targetX} 0 L ${targetX} ${impactY}`,
+        showGuide: false,
+        shieldRotation: undefined,
+        terrainPreviewPath: undefined,
+      };
+    }
+
     return {
       endX: targetX,
       endY: targetY,
       path: `M ${startX} ${startY} L ${targetX} ${targetY}`,
       showGuide: true,
+      shieldRotation: undefined,
+      terrainPreviewPath: undefined,
     };
   }
 
   if (spell.targetingMode === "ground-line") {
     const surfaceY = getTerrainSurfaceY(match.terrain, targetX);
+    const terrainPreviewPath =
+      spell.id === "earthenSoul"
+        ? buildEarthenPreviewPath(targetX, surfaceY, variation) ?? undefined
+        : undefined;
     return {
       endX: targetX,
       endY: surfaceY - 48,
       path: `M ${targetX} ${surfaceY + 8} L ${targetX} ${surfaceY - 96}`,
       showGuide: true,
+      shieldRotation: undefined,
+      terrainPreviewPath,
     };
   }
 
@@ -128,6 +191,8 @@ function buildAimPreview(
       endY: placement.y,
       path: `M ${startX} ${startY} L ${placement.x} ${placement.y}`,
       showGuide: true,
+      shieldRotation: getShieldRotation(variation),
+      terrainPreviewPath: undefined,
     };
   }
 
@@ -142,6 +207,8 @@ function buildAimPreview(
     endY,
     path: `M ${startX} ${startY} L ${endX} ${endY}`,
     showGuide: spell.usesTargetX,
+    shieldRotation: undefined,
+    terrainPreviewPath: undefined,
   };
 }
 
@@ -186,9 +253,11 @@ export default function Canvas({
   match,
   onAimChange,
   onCast,
+  onVariationChange,
   playerId,
   power,
   selectedSpellId,
+  selectedVariation,
   targetX,
   targetY,
 }: CanvasProps) {
@@ -198,13 +267,29 @@ export default function Canvas({
   const [projectilePoint, setProjectilePoint] = useState<TerrainPoint | null>(null);
   const [isAnimatingShot, setIsAnimatingShot] = useState(false);
   const [renderedTerrain, setRenderedTerrain] = useState<TerrainState>(match.terrain);
+  const [renderedShields, setRenderedShields] = useState<
+    Record<
+      string,
+      MatchState["players"][number]["shield"]
+    >
+  >({});
   const [renderedPlayers, setRenderedPlayers] = useState<
     Record<string, { positionX: number; positionY: number }>
   >({});
   const terrainPath = useMemo(() => describeTerrain(renderedTerrain), [renderedTerrain]);
   const aimPreview = useMemo(
-    () => buildAimPreview(match, playerId, selectedSpellId, angle, power, targetX, targetY),
-    [angle, match, playerId, power, selectedSpellId, targetX, targetY],
+    () =>
+      buildAimPreview(
+        match,
+        playerId,
+        selectedSpellId,
+        angle,
+        power,
+        selectedVariation,
+        targetX,
+        targetY,
+      ),
+    [angle, match, playerId, power, selectedSpellId, selectedVariation, targetX, targetY],
   );
   const aimTargetX = clamp(targetX, 0, match.terrain.width);
   const lastTurnSpell = match.lastTurn ? getSpellPresentation(match.lastTurn.spell) : null;
@@ -214,6 +299,35 @@ export default function Canvas({
       setRenderedTerrain(match.terrain);
     }
   }, [isAnimatingShot, match.lastTurn, match.terrain]);
+
+  useEffect(() => {
+    const targetShields = Object.fromEntries(
+      match.players.map((player) => [player.id, player.shield]),
+    );
+
+    setRenderedShields((currentRenderedShields) => {
+      if (Object.keys(currentRenderedShields).length === 0) {
+        return targetShields;
+      }
+
+      if (!isAnimatingShot) {
+        return targetShields;
+      }
+
+      return Object.fromEntries(
+        match.players.map((player) => {
+          const currentShield = currentRenderedShields[player.id] ?? player.shield;
+          const nextShield = targetShields[player.id];
+
+          if (currentShield.isActive && !nextShield.isActive) {
+            return [player.id, currentShield];
+          }
+
+          return [player.id, nextShield];
+        }),
+      );
+    });
+  }, [isAnimatingShot, match.players]);
 
   useEffect(() => {
     const targetPositions = Object.fromEntries(
@@ -299,7 +413,21 @@ export default function Canvas({
 
     lastAnimatedShotRef.current = shotKey;
 
-    if (!getSpellPresentation(shotToAnimate.spell)?.isProjectile) {
+    const shotSpell = getSpellPresentation(shotToAnimate.spell);
+    if (!shotSpell) {
+      setIsAnimatingShot(false);
+      setProjectilePoint(null);
+      setRenderedTerrain(match.terrain);
+      setRenderedShields(
+        Object.fromEntries(match.players.map((player) => [player.id, player.shield])),
+      );
+      return;
+    }
+    const trajectory = shotToAnimate.trajectory;
+    const shouldAnimateTravel =
+      shotSpell.isProjectile || (shotSpell.isTerrainAffected && trajectory.length > 1);
+
+    if (!shouldAnimateTravel) {
       setIsAnimatingShot(false);
       setProjectilePoint(null);
       setRenderedTerrain(match.terrain);
@@ -308,13 +436,18 @@ export default function Canvas({
 
     setIsAnimatingShot(true);
 
-    const trajectory = shotToAnimate.trajectory;
-    const duration = Math.max(450, trajectory.length * 18);
+    const trajectoryDistance = getTrajectoryDistance(trajectory);
+    const duration = Math.max(
+      240,
+      Math.round((trajectoryDistance / Math.max(shotSpell.projectileSpeed, 1)) * 1000),
+    );
     const startedAt = performance.now();
 
     const animate = (now: number) => {
       const progress = clamp((now - startedAt) / duration, 0, 1);
-      setProjectilePoint(interpolateTrajectoryPoint(trajectory, progress));
+      setProjectilePoint(
+        shotSpell.isProjectile ? interpolateTrajectoryPoint(trajectory, progress) : null,
+      );
 
       if (progress < 1) {
         animationFrameRef.current = window.requestAnimationFrame(animate);
@@ -324,6 +457,9 @@ export default function Canvas({
       setIsAnimatingShot(false);
       setProjectilePoint(null);
       setRenderedTerrain(match.terrain);
+      setRenderedShields(
+        Object.fromEntries(match.players.map((player) => [player.id, player.shield])),
+      );
       animationFrameRef.current = null;
     };
 
@@ -392,6 +528,23 @@ export default function Canvas({
     onCast(nextAim);
   };
 
+  const handleWheel = (event: WheelEvent<SVGSVGElement>) => {
+    if (!isMyTurn) {
+      return;
+    }
+
+    const spell = getSpellPresentation(selectedSpellId);
+    if (!spell || spell.maxVariations <= 1 || event.deltaY === 0) {
+      return;
+    }
+
+    event.preventDefault();
+    const direction = event.deltaY > 0 ? 1 : -1;
+    onVariationChange(
+      (selectedVariation + direction + spell.maxVariations) % spell.maxVariations,
+    );
+  };
+
   return (
     <div className="canvas-shell">
       <div className="canvas-frame">
@@ -400,6 +553,7 @@ export default function Canvas({
           className={`battlefield ${isMyTurn ? "interactive" : ""}`}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onWheel={handleWheel}
           role="img"
           viewBox={`0 0 ${match.terrain.width} ${match.terrain.height}`}
         >
@@ -424,7 +578,13 @@ export default function Canvas({
 
           {match.lastTurn?.trajectory.length ? (
             <polyline
-              className={`trajectory-line ${lastTurnSpell?.isProjectile ? "" : "instant"}`}
+              className={`trajectory-line ${
+                lastTurnSpell?.id === "lightning"
+                  ? "lightning"
+                  : lastTurnSpell?.isProjectile
+                    ? ""
+                    : "instant"
+              }`}
               fill="none"
               points={match.lastTurn.trajectory.map((point) => `${point.x},${point.y}`).join(" ")}
             />
@@ -443,18 +603,51 @@ export default function Canvas({
                 />
               ) : null}
               <circle className="aim-point" cx={aimPreview.endX} cy={aimPreview.endY} r="5" />
+              {aimPreview.terrainPreviewPath ? (
+                <path className="terrain-preview" d={aimPreview.terrainPreviewPath} />
+              ) : null}
+              {selectedSpellId === "shield" ? (
+                <rect
+                  className="player-shield"
+                  height="44"
+                  opacity="0.55"
+                  rx="2"
+                  width="10"
+                  x={aimPreview.endX - 5}
+                  y={aimPreview.endY - 22}
+                  transform={`rotate(${aimPreview.shieldRotation ?? 0} ${aimPreview.endX} ${aimPreview.endY})`}
+                />
+              ) : null}
             </>
           ) : null}
 
           <path className="terrain-fill" d={terrainPath} />
 
           {projectilePoint ? (
-            <circle
-              className="projectile-shot"
-              cx={projectilePoint.x}
-              cy={projectilePoint.y}
-              r="6"
-            />
+            lastTurnSpell?.id === "lightning" ? (
+              <>
+                <line
+                  className="lightning-shot"
+                  x1={projectilePoint.x}
+                  x2={projectilePoint.x}
+                  y1="0"
+                  y2={projectilePoint.y}
+                />
+                <circle
+                  className="projectile-shot lightning-core"
+                  cx={projectilePoint.x}
+                  cy={projectilePoint.y}
+                  r="5"
+                />
+              </>
+            ) : (
+              <circle
+                className="projectile-shot"
+                cx={projectilePoint.x}
+                cy={projectilePoint.y}
+                r="6"
+              />
+            )
           ) : null}
 
           {match.lastTurn && !isAnimatingShot && match.lastTurn.impactRadius > 0 ? (
@@ -481,9 +674,11 @@ export default function Canvas({
               positionX: player.positionX,
               positionY: player.positionY,
             };
+            const renderedShield = renderedShields[player.id] ?? player.shield;
             const playerTopY = renderedPosition.positionY - 30;
-            const shieldLocalX = player.shield.positionX - renderedPosition.positionX;
-            const shieldLocalY = player.shield.positionY - playerTopY - player.shield.height / 2;
+            const shieldLocalX = renderedShield.positionX - renderedPosition.positionX;
+            const shieldLocalY =
+              renderedShield.positionY - playerTopY - renderedShield.height / 2;
 
             return (
               <g
@@ -499,14 +694,15 @@ export default function Canvas({
                 <text x="0" y="-10">
                   {player.username}
                 </text>
-                {player.shield.isActive ? (
+                {renderedShield.isActive ? (
                   <rect
                     className="player-shield"
-                    height={player.shield.height}
+                    height={renderedShield.height}
                     rx="2"
-                    width={player.shield.width}
-                    x={shieldLocalX - player.shield.width / 2}
+                    width={renderedShield.width}
+                    x={shieldLocalX - renderedShield.width / 2}
                     y={shieldLocalY}
+                    transform={`rotate(${renderedShield.rotationDeg ?? 0} ${shieldLocalX} ${shieldLocalY + renderedShield.height / 2})`}
                   />
                 ) : null}
               </g>

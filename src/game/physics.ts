@@ -98,7 +98,7 @@ export function simulateFireball(match: MatchState, shooterId: string, angle: nu
   const clampedPower = clamp(power, 20, 100);
   const normalizedAngle = ((angle % 360) + 360) % 360;
   const radians = (normalizedAngle * Math.PI) / 180;
-  const launchSpeed = clampedPower * 3.15;
+  const launchSpeed = clampedPower * (FIREBALL.projectileSpeed / 100);
   let vx = Math.cos(radians) * launchSpeed;
   let vy = -Math.sin(radians) * launchSpeed;
   let x = shooter.positionX;

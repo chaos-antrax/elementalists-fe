@@ -1,4 +1,9 @@
-export type SpellId = "fireball" | "lightning" | "eruption" | "shield";
+export type SpellId =
+  | "fireball"
+  | "lightning"
+  | "eruption"
+  | "shield"
+  | "earthenSoul";
 
 export interface SpellPresentation {
   id: SpellId;
@@ -18,6 +23,9 @@ export interface SpellPresentation {
   terrainBreakValue: number;
   isBlockable: boolean;
   impactDisplayRadius: number;
+  maxVariations: number;
+  variationLabels: string[];
+  projectileSpeed: number;
 }
 
 export const SPELL_PRESENTATION: Record<SpellId, SpellPresentation> = {
@@ -39,13 +47,16 @@ export const SPELL_PRESENTATION: Record<SpellId, SpellPresentation> = {
     terrainBreakValue: 54,
     isBlockable: true,
     impactDisplayRadius: 54,
+    maxVariations: 1,
+    variationLabels: ["Standard"],
+    projectileSpeed: 315,
   },
   lightning: {
     id: "lightning",
     name: "Lightning Bolt",
-    description: "Instant strike at the clicked point",
+    description: "Bolt that drops from the sky onto the clicked point",
     isImplemented: true,
-    isProjectile: false,
+    isProjectile: true,
     usesGravity: false,
     gravityWeight: 0,
     usesAimAngle: false,
@@ -58,6 +69,9 @@ export const SPELL_PRESENTATION: Record<SpellId, SpellPresentation> = {
     terrainBreakValue: 36,
     isBlockable: true,
     impactDisplayRadius: 28,
+    maxVariations: 1,
+    variationLabels: ["Standard"],
+    projectileSpeed: 560,
   },
   eruption: {
     id: "eruption",
@@ -77,6 +91,9 @@ export const SPELL_PRESENTATION: Record<SpellId, SpellPresentation> = {
     terrainBreakValue: 0,
     isBlockable: false,
     impactDisplayRadius: 80,
+    maxVariations: 1,
+    variationLabels: ["Standard"],
+    projectileSpeed: 420,
   },
   shield: {
     id: "shield",
@@ -96,6 +113,31 @@ export const SPELL_PRESENTATION: Record<SpellId, SpellPresentation> = {
     terrainBreakValue: 0,
     isBlockable: false,
     impactDisplayRadius: 0,
+    maxVariations: 4,
+    variationLabels: ["Vertical", "Forward Tilt", "Horizontal", "Back Tilt"],
+    projectileSpeed: 360,
+  },
+  earthenSoul: {
+    id: "earthenSoul",
+    name: "Earthen Soul",
+    description: "Raise a chosen earthen formation from the ground",
+    isImplemented: true,
+    isProjectile: false,
+    usesGravity: false,
+    gravityWeight: 0,
+    usesAimAngle: false,
+    usesPower: false,
+    usesTargetX: true,
+    targetingMode: "ground-line",
+    hasAreaOfEffect: false,
+    areaOfEffectRadius: 0,
+    isTerrainAffected: true,
+    terrainBreakValue: 0,
+    isBlockable: false,
+    impactDisplayRadius: 0,
+    maxVariations: 4,
+    variationLabels: ["Pillar", "Bulwark", "Left Ramp", "Right Ramp"],
+    projectileSpeed: 280,
   },
 };
 
@@ -103,4 +145,10 @@ export function getSpellPresentation(spellId: string) {
   return SPELL_PRESENTATION[spellId as SpellId] ?? null;
 }
 
-export const SPELL_ORDER: SpellId[] = ["fireball", "lightning", "eruption", "shield"];
+export const SPELL_ORDER: SpellId[] = [
+  "fireball",
+  "lightning",
+  "eruption",
+  "shield",
+  "earthenSoul",
+];

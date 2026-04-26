@@ -75,6 +75,7 @@ export default function Match() {
   const [power, setPower] = useState(72);
   const [targetX, setTargetX] = useState(520);
   const [targetY, setTargetY] = useState(220);
+  const [variation, setVariation] = useState(0);
   const [selectedSpellId, setSelectedSpellId] = useState<SpellId>("fireball");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [localMovementDraft, setLocalMovementDraft] = useState<{
@@ -344,12 +345,13 @@ export default function Match() {
     socketRef.current.emit("turn:submit", {
       matchId: activeMatchId,
       spell: selectedSpellId,
+      variation,
       angle: spell.usesAimAngle ? resolvedAngle : 0,
       power: spell.usesPower ? resolvedPower : 0,
       targetX: spell.usesTargetX ? resolvedTargetX : displayMatch.terrain.width / 2,
       targetY: resolvedTargetY,
     });
-  }, [activeMatchId, angle, boundedTargetX, displayMatch, power, selectedSpellId, session, targetY]);
+  }, [activeMatchId, angle, boundedTargetX, displayMatch, power, selectedSpellId, session, targetY, variation]);
 
   const handleAimChange = useCallback(
     (nextAim: { angle: number; power: number; targetX: number; targetY: number }) => {
@@ -360,6 +362,11 @@ export default function Match() {
     },
     [],
   );
+
+  useEffect(() => {
+    const maxVariations = getSpellPresentation(selectedSpellId)?.maxVariations ?? 1;
+    setVariation((currentVariation) => Math.min(currentVariation, maxVariations - 1));
+  }, [selectedSpellId]);
 
   useEffect(() => {
     if (!isMyTurn || !activeMatchId || socketState !== "connected" || !match || match.isResolvingTurn) {
@@ -567,6 +574,8 @@ export default function Match() {
     : null;
   const selectedSpell = getSpellPresentation(selectedSpellId);
   const selectedSpellName = selectedSpell?.name ?? "Fireball";
+  const selectedVariationLabel =
+    selectedSpell?.variationLabels[variation] ?? selectedSpell?.variationLabels[0] ?? "Standard";
   const spellOptions = SPELL_ORDER.map((spellId) => getSpellPresentation(spellId)).filter(
     (spell): spell is NonNullable<typeof spell> => !!spell && spell.isImplemented,
   );
@@ -600,9 +609,11 @@ export default function Match() {
             match={displayMatch}
             onAimChange={handleAimChange}
             onCast={handleCast}
+            onVariationChange={setVariation}
             playerId={session?.player.id ?? null}
             power={power}
             selectedSpellId={selectedSpellId}
+            selectedVariation={variation}
             targetX={targetX}
             targetY={targetY}
           />
@@ -703,6 +714,12 @@ export default function Match() {
                 <strong>{selectedSpell?.usesTargetX ? Math.round(boundedTargetX) : "N/A"}</strong>
               </div>
               <div className="stat-block">
+                <span className="stat-label">Variation</span>
+                <strong>
+                  {selectedSpell ? `${variation + 1}/${selectedSpell.maxVariations}` : "N/A"}
+                </strong>
+              </div>
+              <div className="stat-block">
                 <span className="stat-label">Move budget</span>
                 <strong>{movementPercentage}%</strong>
               </div>
@@ -710,9 +727,17 @@ export default function Match() {
 
             <div className="notice notice-muted">
               <p>
-                Move with A / D or Left / Right. Aim with your mouse over the battlefield, then click the arena or use the button below to cast the selected spell.
+                Move with A / D or Left / Right. Aim with your mouse over the battlefield, use the scroll wheel for spell variations, then click the arena or use the button below to cast.
               </p>
             </div>
+
+            {selectedSpell && selectedSpell.maxVariations > 1 ? (
+              <div className="notice notice-muted">
+                <p>
+                  {selectedSpell.name} variation: {selectedVariationLabel}.
+                </p>
+              </div>
+            ) : null}
 
             <button
               className="primary-button"

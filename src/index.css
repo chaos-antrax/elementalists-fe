@@ -398,6 +398,12 @@ button {
   stroke-dasharray: none;
 }
 
+.trajectory-line.lightning {
+  stroke: rgba(125, 169, 255, 0.92);
+  stroke-width: 2.5;
+  stroke-dasharray: 8 5;
+}
+
 .aim-line {
   stroke: rgba(95, 111, 104, 0.85);
   stroke-width: 2;
@@ -417,6 +423,13 @@ button {
   stroke-width: 1.5;
 }
 
+.terrain-preview {
+  fill: rgba(153, 139, 99, 0.22);
+  stroke: rgba(122, 107, 70, 0.55);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
 .impact-ring {
   fill: rgba(205, 141, 101, 0.14);
   stroke: rgba(187, 122, 85, 0.5);
@@ -432,6 +445,19 @@ button {
   stroke: rgba(255, 245, 235, 0.9);
   stroke-width: 1.5;
   filter: drop-shadow(0 0 8px rgba(215, 131, 82, 0.38));
+}
+
+.lightning-shot {
+  stroke: rgba(155, 194, 255, 0.95);
+  stroke-width: 3;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 10px rgba(125, 169, 255, 0.45));
+}
+
+.lightning-core {
+  fill: rgba(155, 194, 255, 0.98);
+  stroke: rgba(241, 248, 255, 0.92);
+  filter: drop-shadow(0 0 10px rgba(155, 194, 255, 0.55));
 }
 
 .battlefield-player line,
