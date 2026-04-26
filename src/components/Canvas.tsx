@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { MatchState, TerrainPoint, TerrainState } from "../api/client";
+import { getSpellPresentation, type SpellId } from "../spells/catalog";
+
+const PLAYER_RENDER_HEIGHT = 18;
+const SHIELD_PLACE_RADIUS = 84;
 
 interface CanvasProps {
   angle: number;
@@ -10,11 +14,19 @@ interface CanvasProps {
     angle: number;
     power: number;
     targetX: number;
+    targetY: number;
   }) => void;
-  onCast: (nextAim?: { angle: number; power: number; targetX: number }) => void;
+  onCast: (nextAim?: {
+    angle: number;
+    power: number;
+    targetX: number;
+    targetY: number;
+  }) => void;
   playerId: string | null;
   power: number;
+  selectedSpellId: SpellId;
   targetX: number;
+  targetY: number;
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -30,33 +42,106 @@ function describeTerrain(terrain: TerrainState) {
   return `${path} L ${width} ${height} L 0 ${height} Z`;
 }
 
+function getTerrainSurfaceY(terrain: TerrainState, x: number) {
+  const boundedX = clamp(x, 0, terrain.width);
+  const step = terrain.samples[1]?.x ?? 6;
+  const leftIndex = Math.min(terrain.samples.length - 1, Math.max(0, Math.floor(boundedX / step)));
+  const rightIndex = Math.min(terrain.samples.length - 1, leftIndex + 1);
+  const left = terrain.samples[leftIndex];
+  const right = terrain.samples[rightIndex];
+
+  if (!left || !right || leftIndex === rightIndex) {
+    return left?.y ?? terrain.height - 80;
+  }
+
+  const span = right.x - left.x || 1;
+  const ratio = (boundedX - left.x) / span;
+  return left.y + (right.y - left.y) * ratio;
+}
+
+function clampShieldPlacement(
+  casterX: number,
+  casterY: number,
+  targetX: number,
+  targetY: number,
+) {
+  const dx = targetX - casterX;
+  const dy = targetY - casterY;
+  const distance = Math.hypot(dx, dy);
+
+  if (distance === 0 || distance <= SHIELD_PLACE_RADIUS) {
+    return { x: targetX, y: targetY };
+  }
+
+  const ratio = SHIELD_PLACE_RADIUS / distance;
+  return {
+    x: casterX + dx * ratio,
+    y: casterY + dy * ratio,
+  };
+}
+
 function buildAimPreview(
   match: MatchState,
   playerId: string | null,
+  spellId: SpellId,
   angle: number,
   power: number,
+  targetX: number,
+  targetY: number,
 ) {
   if (!playerId) {
     return null;
   }
 
   const player = match.players.find((entry) => entry.id === playerId);
-  if (!player) {
+  const spell = getSpellPresentation(spellId);
+  if (!player || !spell) {
     return null;
+  }
+
+  const startX = player.positionX;
+  const startY = player.positionY - PLAYER_RENDER_HEIGHT;
+
+  if (spell.targetingMode === "point-select") {
+    return {
+      endX: targetX,
+      endY: targetY,
+      path: `M ${startX} ${startY} L ${targetX} ${targetY}`,
+      showGuide: true,
+    };
+  }
+
+  if (spell.targetingMode === "ground-line") {
+    const surfaceY = getTerrainSurfaceY(match.terrain, targetX);
+    return {
+      endX: targetX,
+      endY: surfaceY - 48,
+      path: `M ${targetX} ${surfaceY + 8} L ${targetX} ${surfaceY - 96}`,
+      showGuide: true,
+    };
+  }
+
+  if (spell.targetingMode === "directional-barrier") {
+    const placement = clampShieldPlacement(startX, startY, targetX, targetY);
+    return {
+      endX: placement.x,
+      endY: placement.y,
+      path: `M ${startX} ${startY} L ${placement.x} ${placement.y}`,
+      showGuide: true,
+    };
   }
 
   const normalizedAngle = ((angle % 360) + 360) % 360;
   const radians = (normalizedAngle * Math.PI) / 180;
-  const previewDistance = power * 1.45;
-  const endX = player.positionX + Math.cos(radians) * previewDistance;
-  const endY = player.positionY - 18 - Math.sin(radians) * previewDistance;
+  const previewDistance = spell.usesPower ? power * 1.45 : 36;
+  const endX = startX + Math.cos(radians) * previewDistance;
+  const endY = startY - Math.sin(radians) * previewDistance;
 
   return {
     endX,
     endY,
-    path: `M ${player.positionX} ${player.positionY - 18} L ${endX} ${endY}`,
-    startX: player.positionX,
-    startY: player.positionY - 18,
+    path: `M ${startX} ${startY} L ${endX} ${endY}`,
+    showGuide: spell.usesTargetX,
   };
 }
 
@@ -103,7 +188,9 @@ export default function Canvas({
   onCast,
   playerId,
   power,
+  selectedSpellId,
   targetX,
+  targetY,
 }: CanvasProps) {
   const animationFrameRef = useRef<number | null>(null);
   const lastAnimatedShotRef = useRef<string | null>(null);
@@ -116,10 +203,11 @@ export default function Canvas({
   >({});
   const terrainPath = useMemo(() => describeTerrain(renderedTerrain), [renderedTerrain]);
   const aimPreview = useMemo(
-    () => buildAimPreview(match, playerId, angle, power),
-    [angle, match, playerId, power],
+    () => buildAimPreview(match, playerId, selectedSpellId, angle, power, targetX, targetY),
+    [angle, match, playerId, power, selectedSpellId, targetX, targetY],
   );
   const aimTargetX = clamp(targetX, 0, match.terrain.width);
+  const lastTurnSpell = match.lastTurn ? getSpellPresentation(match.lastTurn.spell) : null;
 
   useEffect(() => {
     if (!isAnimatingShot && !match.lastTurn) {
@@ -148,9 +236,9 @@ export default function Canvas({
       const duration = 240;
       const playerIds = match.players.map((player) => player.id);
       const startPositions = Object.fromEntries(
-        playerIds.map((playerId) => [
-          playerId,
-          currentRenderedPlayers[playerId] ?? targetPositions[playerId],
+        playerIds.map((entryPlayerId) => [
+          entryPlayerId,
+          currentRenderedPlayers[entryPlayerId] ?? targetPositions[entryPlayerId],
         ]),
       );
 
@@ -161,11 +249,11 @@ export default function Canvas({
       const animatePlayers = (now: number) => {
         const progress = clamp((now - startedAt) / duration, 0, 1);
         const interpolatedPositions = Object.fromEntries(
-          playerIds.map((playerId) => {
-            const start = startPositions[playerId];
-            const target = targetPositions[playerId];
+          playerIds.map((entryPlayerId) => {
+            const start = startPositions[entryPlayerId];
+            const target = targetPositions[entryPlayerId];
             return [
-              playerId,
+              entryPlayerId,
               {
                 positionX: start.positionX + (target.positionX - start.positionX) * progress,
                 positionY: start.positionY + (target.positionY - start.positionY) * progress,
@@ -203,13 +291,21 @@ export default function Canvas({
       return;
     }
 
-    const shotKey = `${shotToAnimate.playerId}:${shotToAnimate.impactX}:${shotToAnimate.impactY}:${shotToAnimate.trajectory.length}`;
+    const shotKey = `${shotToAnimate.playerId}:${shotToAnimate.spell}:${shotToAnimate.impactX}:${shotToAnimate.impactY}:${shotToAnimate.trajectory.length}`;
 
     if (lastAnimatedShotRef.current === shotKey) {
       return;
     }
 
     lastAnimatedShotRef.current = shotKey;
+
+    if (!getSpellPresentation(shotToAnimate.spell)?.isProjectile) {
+      setIsAnimatingShot(false);
+      setProjectilePoint(null);
+      setRenderedTerrain(match.terrain);
+      return;
+    }
+
     setIsAnimatingShot(true);
 
     const trajectory = shotToAnimate.trajectory;
@@ -257,7 +353,7 @@ export default function Canvas({
       match.terrain.height,
     );
     const originX = player.positionX;
-    const originY = player.positionY - 18;
+    const originY = player.positionY - PLAYER_RENDER_HEIGHT;
     const dx = coordinates.x - originX;
     const dy = coordinates.y - originY;
     const distance = Math.hypot(dx, dy);
@@ -265,10 +361,21 @@ export default function Canvas({
     const nextAngle = ((Math.round(rawAngle) % 360) + 360) % 360;
     const nextPower = clamp(Math.round(distance / 2.35), 20, 100);
 
+    const shieldPlacement =
+      selectedSpellId === "shield"
+        ? clampShieldPlacement(
+            originX,
+            originY,
+            clamp(coordinates.x, 0, match.terrain.width),
+            clamp(coordinates.y, 0, match.terrain.height),
+          )
+        : null;
+
     const nextAim = {
       angle: nextAngle,
       power: nextPower,
-      targetX: clamp(coordinates.x, 0, match.terrain.width),
+      targetX: shieldPlacement?.x ?? clamp(coordinates.x, 0, match.terrain.width),
+      targetY: shieldPlacement?.y ?? clamp(coordinates.y, 0, match.terrain.height),
     };
 
     onAimChange(nextAim);
@@ -317,7 +424,7 @@ export default function Canvas({
 
           {match.lastTurn?.trajectory.length ? (
             <polyline
-              className="trajectory-line"
+              className={`trajectory-line ${lastTurnSpell?.isProjectile ? "" : "instant"}`}
               fill="none"
               points={match.lastTurn.trajectory.map((point) => `${point.x},${point.y}`).join(" ")}
             />
@@ -326,13 +433,15 @@ export default function Canvas({
           {isMyTurn && aimPreview ? (
             <>
               <path className="aim-line" d={aimPreview.path} fill="none" />
-              <line
-                className="aim-guide"
-                x1={aimTargetX}
-                x2={aimTargetX}
-                y1="0"
-                y2={match.terrain.height}
-              />
+              {aimPreview.showGuide ? (
+                <line
+                  className="aim-guide"
+                  x1={aimTargetX}
+                  x2={aimTargetX}
+                  y1="0"
+                  y2={match.terrain.height}
+                />
+              ) : null}
               <circle className="aim-point" cx={aimPreview.endX} cy={aimPreview.endY} r="5" />
             </>
           ) : null}
@@ -348,7 +457,7 @@ export default function Canvas({
             />
           ) : null}
 
-          {match.lastTurn && !isAnimatingShot ? (
+          {match.lastTurn && !isAnimatingShot && match.lastTurn.impactRadius > 0 ? (
             <>
               <circle
                 className="impact-ring"
@@ -373,6 +482,8 @@ export default function Canvas({
               positionY: player.positionY,
             };
             const playerTopY = renderedPosition.positionY - 30;
+            const shieldLocalX = player.shield.positionX - renderedPosition.positionX;
+            const shieldLocalY = player.shield.positionY - playerTopY - player.shield.height / 2;
 
             return (
               <g
@@ -388,6 +499,16 @@ export default function Canvas({
                 <text x="0" y="-10">
                   {player.username}
                 </text>
+                {player.shield.isActive ? (
+                  <rect
+                    className="player-shield"
+                    height={player.shield.height}
+                    rx="2"
+                    width={player.shield.width}
+                    x={shieldLocalX - player.shield.width / 2}
+                    y={shieldLocalY}
+                  />
+                ) : null}
               </g>
             );
           })}

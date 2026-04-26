@@ -17,6 +17,13 @@ export interface MatchPlayer {
   positionY: number;
   isAlive: boolean;
   isConnected: boolean;
+  shield: {
+    isActive: boolean;
+    positionX: number;
+    positionY: number;
+    width: number;
+    height: number;
+  };
 }
 
 export interface TerrainPoint {
@@ -36,6 +43,7 @@ export interface TurnImpact {
   damage: number;
   remainingHealth: number;
   eliminated: boolean;
+  blocked?: boolean;
 }
 
 export interface MatchState {
@@ -57,6 +65,7 @@ export interface MatchState {
     angle: number;
     power: number;
     targetX: number;
+    targetY: number;
     targetPlayerId: string | null;
     impactX: number;
     impactY: number;

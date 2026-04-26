@@ -17,7 +17,11 @@ import {
   type SocketErrorPayload,
   type TurnResultPayload,
 } from "../socket/client";
-import { getSpellPresentation } from "../spells/catalog";
+import {
+  getSpellPresentation,
+  SPELL_ORDER,
+  type SpellId,
+} from "../spells/catalog";
 
 const MOVE_REPEAT_MS = 32;
 const MOVE_COMMIT_DELAY_MS = 300;
@@ -70,6 +74,8 @@ export default function Match() {
   const [angle, setAngle] = useState(42);
   const [power, setPower] = useState(72);
   const [targetX, setTargetX] = useState(520);
+  const [targetY, setTargetY] = useState(220);
+  const [selectedSpellId, setSelectedSpellId] = useState<SpellId>("fireball");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [localMovementDraft, setLocalMovementDraft] = useState<{
     movementRemaining: number;
@@ -197,7 +203,11 @@ export default function Match() {
       const impactSummary =
         payload.affectedPlayers.length > 0
           ? payload.affectedPlayers
-              .map((entry) => `${entry.damage} to ${entry.playerId.slice(0, 6)}`)
+              .map((entry) =>
+                entry.blocked
+                  ? `${entry.playerId.slice(0, 6)} blocked it`
+                  : `${entry.damage} to ${entry.playerId.slice(0, 6)}`,
+              )
               .join(", ")
           : "no damage dealt";
 
@@ -312,32 +322,41 @@ export default function Match() {
     angle: number;
     power: number;
     targetX: number;
+    targetY: number;
   }) => {
     if (!socketRef.current || !displayMatch || !session) {
+      return;
+    }
+
+    const spell = getSpellPresentation(selectedSpellId);
+    if (!spell) {
       return;
     }
 
     const resolvedAngle = nextAim?.angle ?? angle;
     const resolvedPower = nextAim?.power ?? power;
     const resolvedTargetX = nextAim?.targetX ?? boundedTargetX;
+    const resolvedTargetY = nextAim?.targetY ?? targetY;
 
     setIsSubmitting(true);
     setTurnMessage(null);
     setSocketMessage(null);
     socketRef.current.emit("turn:submit", {
       matchId: activeMatchId,
-      spell: "fireball",
-      angle: resolvedAngle,
-      power: resolvedPower,
-      targetX: resolvedTargetX,
+      spell: selectedSpellId,
+      angle: spell.usesAimAngle ? resolvedAngle : 0,
+      power: spell.usesPower ? resolvedPower : 0,
+      targetX: spell.usesTargetX ? resolvedTargetX : displayMatch.terrain.width / 2,
+      targetY: resolvedTargetY,
     });
-  }, [activeMatchId, angle, boundedTargetX, displayMatch, power, session]);
+  }, [activeMatchId, angle, boundedTargetX, displayMatch, power, selectedSpellId, session, targetY]);
 
   const handleAimChange = useCallback(
-    (nextAim: { angle: number; power: number; targetX: number }) => {
+    (nextAim: { angle: number; power: number; targetX: number; targetY: number }) => {
       setAngle(nextAim.angle);
       setPower(nextAim.power);
       setTargetX(nextAim.targetX);
+      setTargetY(nextAim.targetY);
     },
     [],
   );
@@ -546,8 +565,11 @@ export default function Match() {
   const winnerPlayer = winnerId
     ? displayMatch.players.find((player) => player.id === winnerId)
     : null;
-  const selectedSpell = getSpellPresentation("fireball");
+  const selectedSpell = getSpellPresentation(selectedSpellId);
   const selectedSpellName = selectedSpell?.name ?? "Fireball";
+  const spellOptions = SPELL_ORDER.map((spellId) => getSpellPresentation(spellId)).filter(
+    (spell): spell is NonNullable<typeof spell> => !!spell && spell.isImplemented,
+  );
 
   return (
     <div className="screen page-shell">
@@ -580,7 +602,9 @@ export default function Match() {
             onCast={handleCast}
             playerId={session?.player.id ?? null}
             power={power}
+            selectedSpellId={selectedSpellId}
             targetX={targetX}
+            targetY={targetY}
           />
 
           {spellAnnouncement ? (
@@ -643,22 +667,40 @@ export default function Match() {
             <div className="section-heading">
               <div>
                 <p className="eyebrow">Action</p>
-                <h2>Mouse aim and movement</h2>
+                <h2>Spell aim and movement</h2>
               </div>
+            </div>
+
+            <div className="spell-selector" role="tablist" aria-label="Spell selection">
+              {spellOptions.map((spell) => (
+                <button
+                  aria-selected={selectedSpellId === spell.id}
+                  className={`spell-option ${selectedSpellId === spell.id ? "active" : ""}`}
+                  key={spell.id}
+                  onClick={() => setSelectedSpellId(spell.id)}
+                  role="tab"
+                  type="button"
+                >
+                  <strong>{spell.name}</strong>
+                  <span>{spell.description}</span>
+                </button>
+              ))}
             </div>
 
             <div className="aim-grid">
               <div className="stat-block">
                 <span className="stat-label">Angle</span>
-                <strong>{((angle % 360) + 360) % 360} deg</strong>
+                <strong>
+                  {selectedSpell?.usesAimAngle ? `${((angle % 360) + 360) % 360} deg` : "N/A"}
+                </strong>
               </div>
               <div className="stat-block">
                 <span className="stat-label">Power</span>
-                <strong>{power}</strong>
+                <strong>{selectedSpell?.usesPower ? power : "N/A"}</strong>
               </div>
               <div className="stat-block">
                 <span className="stat-label">Target X</span>
-                <strong>{Math.round(boundedTargetX)}</strong>
+                <strong>{selectedSpell?.usesTargetX ? Math.round(boundedTargetX) : "N/A"}</strong>
               </div>
               <div className="stat-block">
                 <span className="stat-label">Move budget</span>
@@ -668,8 +710,7 @@ export default function Match() {
 
             <div className="notice notice-muted">
               <p>
-                Move with A / D or Left / Right. Aim by moving your mouse over the
-                battlefield, then click the arena or use the button below to cast.
+                Move with A / D or Left / Right. Aim with your mouse over the battlefield, then click the arena or use the button below to cast the selected spell.
               </p>
             </div>
 
@@ -742,6 +783,9 @@ export default function Match() {
                   Health {player.health} - Position {Math.round(player.positionX)},
                   {Math.round(player.positionY)}
                 </p>
+                {player.shield.isActive ? (
+                  <p className="muted-copy">Shielded</p>
+                ) : null}
                 {!player.isConnected ? (
                   <p className="muted-copy">Disconnected</p>
                 ) : null}

@@ -169,6 +169,7 @@ button {
 .code-row,
 .stats-row,
 .aim-grid,
+ .spell-selector,
 .auth-form,
 .stack-form {
   display: grid;
@@ -391,6 +392,12 @@ button {
   stroke-dasharray: 6 7;
 }
 
+.trajectory-line.instant {
+  stroke: rgba(125, 169, 255, 0.92);
+  stroke-width: 3;
+  stroke-dasharray: none;
+}
+
 .aim-line {
   stroke: rgba(95, 111, 104, 0.85);
   stroke-width: 2;
@@ -470,6 +477,13 @@ button {
   fill: var(--accent-strong);
 }
 
+.player-shield {
+  fill: rgba(143, 184, 160, 0.82);
+  stroke: rgba(232, 248, 239, 0.92);
+  stroke-width: 1;
+  filter: drop-shadow(0 0 6px rgba(143, 184, 160, 0.4));
+}
+
 .canvas-overlay {
   position: absolute;
   top: 16px;
@@ -527,6 +541,38 @@ button {
   font-size: 0.82rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
+}
+
+.spell-selector {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.spell-option {
+  display: grid;
+  gap: 4px;
+  min-height: 72px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.56);
+  color: var(--text);
+  text-align: left;
+}
+
+.spell-option strong {
+  color: var(--text-strong);
+  font-size: 0.95rem;
+}
+
+.spell-option span {
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.spell-option.active {
+  border-color: rgba(95, 111, 104, 0.34);
+  background: rgba(95, 111, 104, 0.12);
 }
 
 .player-card {

@@ -31,6 +31,7 @@ export interface TurnResultPayload {
   angle: number;
   power: number;
   targetX: number;
+  targetY: number;
   targetPlayerId: string | null;
   impactX: number;
   impactY: number;
